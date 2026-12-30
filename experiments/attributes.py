@@ -2,17 +2,24 @@
 """
 Contribution of NLP to episode classification and diagnosis date.
 
-Reproduces Table 9, Figure 2 and Section 3.4 of the paper.
+Reproduces Table 3, Figure 2 and Section 4.4 of the paper.
 
 The ablation and upper-bound analyses measure whether an episode is detected.
 The system also assigns each detected episode an EORTC/MSG classification and
 a diagnosis date, and NLP evidence can change those independently of whether
 the episode is found.
 
-To isolate that, every comparison here is restricted to gold episodes detected
-under *both* the baseline and the ablated condition. A difference therefore
-reflects the attribute assigned, not which episodes were found. Denominators
-differ between conditions because the common set does.
+Two views of the classification are reported:
+
+  - Table 3 counts, over all gold episodes, those the system both detected and
+    placed in the correct category. A missed episode counts as not correct, so
+    every condition shares one denominator.
+  - The percentages in the text and Figure 2 are restricted to gold episodes
+    detected under *both* the baseline and the ablated condition. A difference
+    there reflects the attribute assigned, not which episodes were found.
+    Denominators differ between conditions because the common set does.
+
+Diagnosis dates use the second, restricted view.
 
 Two mechanisms in ifi_pipeline/combine_tests.py drive the classification
 result, and both are worth knowing when reading the output:
@@ -78,6 +85,13 @@ def filter_tests(src, dst, exclude):
         w.writerows(rows)
 
 
+def gold_key(row):
+    """Identify a gold row. An episode with several organisms has one row per
+    organism, so ifi_episode_id alone is not unique."""
+    return (str(row.get("patient_id", "")), str(row.get("ifi_episode_id", "")),
+            str(row.get("if_episode_organism_id", "")))
+
+
 def run_condition(key, exclude, data, work_root, combine, ev, tmap, orders,
                   load_gold):
     """Run one condition and return its true positives keyed by gold episode."""
@@ -97,9 +111,7 @@ def run_condition(key, exclude, data, work_root, combine, ev, tmap, orders,
     if tp_path.exists():
         with open(tp_path, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                gid = (str(row.get("patient_id", "")),
-                       str(row.get("ifi_episode_id", "")))
-                tps[gid] = row
+                tps[gold_key(row)] = row
     return tps
 
 
@@ -115,6 +127,19 @@ def agreement(rows):
         by_cat[g][0] += ok
         by_cat[g][1] += 1
     return same, len(rows), by_cat
+
+
+def correct_by_category(gold, tps):
+    """Per gold category: [episodes, detected and correctly classified]."""
+    out = defaultdict(lambda: [0, 0])
+    for patient, episodes in gold.items():
+        for g in episodes:
+            cat = (g.get("ifi_classification") or "").strip()
+            hit = tps.get(gold_key(dict(g, patient_id=patient)))
+            out[cat][0] += 1
+            out[cat][1] += hit is not None and (
+                hit.get("pred_ifi_classification") or "").strip() == cat
+    return out
 
 
 def confusion(rows):
@@ -187,11 +212,32 @@ def main():
 
     base_ids = set(tps["baseline"])
 
-    # ---- Table 9: agreement by gold category -------------------------
-    print("\n\nEORTC classification agreement, restricted to episodes "
-          "detected under both conditions")
     labels = [k for k, _, _ in CONDITIONS]
     names = {k: l for k, l, _ in CONDITIONS}
+
+    # ---- Table 3: detected and correctly classified, all gold episodes
+    gold = load_gold()
+    correct = {k: correct_by_category(gold, tps[k]) for k in labels}
+    gold_cats = [c for c in CLASS_ORDER if c in correct["baseline"]] + \
+        sorted(set(correct["baseline"]) - set(CLASS_ORDER))
+    table3 = [[c, correct["baseline"][c][0]] + [correct[k][c][1] for k in labels]
+              for c in gold_cats]
+    table3.append(["All categories"]
+                  + [sum(r[i] for r in table3) for i in range(1, len(labels) + 2)])
+    print("\n\nTable 3: gold-standard episodes detected and placed in the "
+          "correct EORTC category")
+    print("\n  " + "Gold category".ljust(16) + "Episodes".rjust(10)
+          + "All reports".rjust(13)
+          + "".join(names[k].rjust(19) for k in labels[1:]))
+    print("  " + "-" * (39 + 19 * (len(labels) - 1)))
+    for r in table3:
+        print("  " + r[0].ljust(16) + str(r[1]).rjust(10) + str(r[2]).rjust(13)
+              + "".join(str(x).rjust(19) for x in r[3:]))
+    print("\n  Note: missed episodes count as not correct.")
+
+    # ---- Section 4.4 text: agreement over episodes detected both ways --
+    print("\n\nEORTC classification agreement, restricted to episodes "
+          "detected under both conditions")
     common, summary = {}, {}
     for key in labels:
         ids = base_ids & set(tps[key])
@@ -273,6 +319,12 @@ def main():
           "time, not error.")
 
     # ---- Output files -------------------------------------------------
+    f0 = out / "classification_correct.csv"
+    with open(f0, "w", newline="", encoding="utf-8") as f:
+        wr = csv.writer(f)
+        wr.writerow(["gold_category", "episodes"] + labels)
+        wr.writerows(table3)
+
     f1 = out / "classification_agreement.csv"
     with open(f1, "w", newline="", encoding="utf-8") as f:
         wr = csv.writer(f)
@@ -305,7 +357,7 @@ def main():
                          f'{st["pct_earlier"]:.1f}',
                          f'{st["mean_lead"]:.2f}', f'{st["mean"]:.2f}'])
 
-    print(f"\nWrote {f1}\n      {f2}\n      {f3}")
+    print(f"\nWrote {f0}\n      {f1}\n      {f2}\n      {f3}")
 
 
 if __name__ == "__main__":

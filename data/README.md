@@ -1,15 +1,16 @@
 # Input data format
 
-The experiments read five CSVs from the directory given as `--data`. To run
+The experiments read these CSVs from the directory given as `--data`. To run
 against your own data, produce files in these schemas.
 
 | File | Rows are | Used by |
 |---|---|---|
 | `tmp_merged2.csv` | one IFI-positive test | episode detection |
-| `all_db_tests.csv` | every test ordered, positive or not | the imaging-only filter |
+| `all_db_tests.csv` | every test ordered, positive or not | the imaging-only filter, the upper bound |
 | `gold_standard.csv` | one adjudicated IFI episode | evaluation |
 | `ref_order_type.csv` | `order_type_id` -> name | evaluation |
 | `test_order_type.csv` | `test_id` -> `order_type_id` | evaluation |
+| `report_scores.csv` | one CT or PET report's classifier probability | the threshold analysis only |
 
 ## `tmp_merged2.csv`
 
@@ -28,7 +29,7 @@ keep the `tN.` prefixes of the production query.
 | `t4.species`, `t4.genus`, `t4.class_specific`, `t4.class_broad` | organism hierarchy; NLP-derived tests carry `Unspecified*` values, since the classifiers do not identify an organism |
 | `t6.specimen_source`, `t5.specimen_type` | may be empty for imaging |
 | `t1.order_type_id` | **9** histopathology, **14** CT, **15** PET; see `ref_order_type.csv` for the rest |
-| `t1.is_sterile` | 1 sterile, 3 non-sterile |
+| `t1.is_sterile` | 1 sterile, 2 non-sterile, 3 not applicable (imaging) |
 | `t1.collection_date` | `YYYY-MM-DD` |
 | `final_infection_site_id`, `infection_site_name` | |
 | `system_ifi_classification_id`, `system_ifi_classification` | `Proven`, `Probable`, `Possible`, `Pending`, `Colonisation` |
@@ -40,12 +41,15 @@ Two behaviours are easy to trip over:
 - **Imaging tests are skipped when a classification is assigned.** An
   imaging-only episode falls back to `Possible`, and is upgraded to `Probable`
   only if the episode also holds a non-imaging test of type 2, 7, 8, 9 or 11.
-  This is why removing CT makes `Probable` unreachable (Section 3.4).
+  This is why removing CT makes `Probable` unreachable (Section 4.4).
 
 ## `all_db_tests.csv`
 
-Every test ordered for a patient, regardless of result. Only used to decide
-whether an imaging-only episode has corroborating evidence.
+Every test ordered for a patient, regardless of result, including every
+histopathology, CT and PET report whether or not it was classified positive.
+Used to decide whether an imaging-only episode has corroborating evidence, and
+by `experiments/upper_bound.py`, `experiments/no_classification.py` and
+`experiments/threshold_sensitivity.py` to add reports that were not flagged.
 
 | Column | Notes |
 |---|---|
@@ -77,6 +81,23 @@ One row per clinician-adjudicated episode.
 | `ifi_infection_site_id`, `infection_site` | |
 | `system_ifi_classification_id`, `ifi_classification` | |
 | `hospital` | |
+
+An episode with several organisms has one row per organism, so
+`ifi_episode_id` can repeat; `if_episode_organism_id` identifies the row.
+
+## `report_scores.csv`
+
+One row per CT or PET report scored by the production classifiers, positive or
+not. Needed only by `experiments/threshold_sensitivity.py`.
+
+| Column | Notes |
+|---|---|
+| `test_id` | |
+| `order_type_id` | **14** CT, **15** PET |
+| `y_proba` | probability of IFI; the report is positive when this exceeds the threshold (deployed: 0.4 CT, 0.8 PET) |
+
+At the deployed thresholds the positive reports must be exactly the CT and PET
+rows of `tmp_merged2.csv`; the script stops if they are not.
 
 ## Matching
 

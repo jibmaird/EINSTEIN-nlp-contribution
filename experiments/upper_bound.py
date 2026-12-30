@@ -2,8 +2,8 @@
 """
 Upper-bound analysis: the sensitivity ceiling under perfect NLP recall.
 
-Reproduces Table 8 and the persistent-false-negative breakdown of the paper
-(Section 3.3).
+Reproduces Tables S5 and S6 of the paper (Section 4.3): the ceiling, and why
+some episodes are missed even then.
 
 The ablation measures what the NLP classifiers currently contribute. This
 measures what they could contribute at best. For each modality, every report
@@ -18,13 +18,20 @@ missed patients keeps the baseline true positives intact, so the result is a
 true ceiling: no choice of classifier threshold can do better.
 
 A gold episode still missed under this condition cannot be recovered by
-improving NLP at all, and is attributed to one of three causes:
+improving NLP at all. In the study all eight such episodes were lost to the
+episode-building rules, in one of two ways:
+
+    episode date shift  the episode is dated by an earlier test or report,
+                        placing it outside the +/-30-day matching window (6)
+    imaging-only        the episode is imaging-only and lacks corroborating
+                        structured evidence within +/-28 days (2)
+
+The code also checks for a third cause, which did not occur in the study:
 
     no NLP evidence     the patient has no histopathology, CT or PET report
-    episode date shift  the episode is anchored to an earlier test, placing
-                        it outside the +/-30-day matching window
-    imaging-only        the episode is imaging-only and lacks corroborating
-                        structured evidence within +/-28 days
+
+This check needs every report in all_db_tests.csv, CT and PET included, and not
+only the classifier-positive ones.
 
 Usage:
     python -m experiments.upper_bound --data synthetic/out --outdir results/
@@ -136,7 +143,7 @@ def eval_condition(work, ev, tmap, orders, load_gold):
 
 
 def classify_persistent_fn(fn_rows, all_tests, positives):
-    """Attribute each still-missed gold episode to one of the three causes."""
+    """Attribute each still-missed gold episode to a cause (see module docstring)."""
     by_patient = defaultdict(list)
     for t in all_tests:
         by_patient[str(t["patient_id"])].append(t)
@@ -176,13 +183,16 @@ def classify_persistent_fn(fn_rows, all_tests, positives):
                     break
 
         # Does the patient have a positive test far from the gold date that
-        # could have anchored the episode outside the matching window?
+        # could have anchored the episode outside the matching window? Every
+        # report counts here, because this condition treats them all as positive.
         anchored_early = False
         if gold_date:
-            for r in pos_by_patient.get(pid, []):
+            dates = [r.get("t1.collection_date") for r in pos_by_patient.get(pid, [])]
+            dates += [t["test_date"] for t in nlp]
+            for value in dates:
                 try:
-                    d = datetime.strptime(r["t1.collection_date"], "%Y-%m-%d")
-                except (ValueError, KeyError):
+                    d = datetime.strptime(value, "%Y-%m-%d")
+                except (ValueError, TypeError):
                     continue
                 if abs((gold_date - d).days) > MATCH_WINDOW_DAYS:
                     anchored_early = True
@@ -264,7 +274,7 @@ def main():
         r["d_tp"] = r["tp"] - results[0]["tp"]
         lo, hi = wilson_ci(r["tp"], n_gold)
         r["sens_lo"], r["sens_hi"] = 100 * lo, 100 * hi
-        # Paired Wilson interval on the change, as in Section 2.6.
+        # Paired Wilson interval on the change, as in Section 3.6.
         if r["d_tp"]:
             plo, phi = wilson_ci(abs(r["d_tp"]), n_gold)
             r["d_tp_lo"], r["d_tp_hi"] = 100 * plo, 100 * phi
@@ -293,7 +303,7 @@ def main():
     print(f"Recovered {ceiling['d_tp']} of the {results[0]['fn']} "
           f"baseline false negatives; {ceiling['fn']} remain.\n")
 
-    print("Persistent false negatives by cause (Table 8)")
+    print("Persistent false negatives by cause (Table S6)")
     total = 0
     for cause in ("no NLP evidence", "episode date shift",
                   "imaging-only episode filtered", "other"):

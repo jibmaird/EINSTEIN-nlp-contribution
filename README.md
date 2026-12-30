@@ -14,15 +14,17 @@ histopathology, CT and PET reports, then groups the positive tests into
 episodes of infection per patient. This repository measures what those three
 classifiers contribute to the finished surveillance record.
 
-Four experiments, each against the same clinician-adjudicated gold standard:
+Seven experiments, all but the cost benchmark against the same clinician-adjudicated gold standard:
 
 | Experiment | Question | Paper |
 |---|---|---|
-| `experiments/ablation.py` | What is lost when a modality is removed? | Tables 3–6, §3.3 |
-| `experiments/upper_bound.py` | What is the ceiling under perfect NLP recall, and what stays missed? | Table 8, §3.3 |
-| `experiments/attributes.py` | Beyond detection, how do classification and diagnosis date change? | Table 9, Figure 2, §3.4 |
-| `experiments/bert_substitution.py` | Would transformer classifiers do better? | §3.5 |
-| `experiments/benchmark_cost.py` | What would a transformer cost to run? | §3.5 |
+| `experiments/ablation.py` | What is lost when a modality is removed? | Tables 1, 2, S3, S4, §4.1–4.3 |
+| `experiments/upper_bound.py` | What is the ceiling under perfect NLP recall, and what stays missed? | Tables S5, S6, §4.3 |
+| `experiments/no_classification.py` | What if every report counted as positive? | Table S7, §4.3 |
+| `experiments/attributes.py` | Beyond detection, how do classification and diagnosis date change? | Table 3, Figure 2, §4.4 |
+| `experiments/threshold_sensitivity.py` | Do the results depend on the CT and PET classifier thresholds? | Table S9, §4.5 |
+| `experiments/bert_substitution.py` | Would transformer classifiers do better? | Table 4, §4.5 |
+| `experiments/benchmark_cost.py` | What would a transformer cost to run? | §4.5 |
 
 The ablation is the core design: the positive tests of one modality are
 dropped from the input, the unmodified pipeline is re-run, and the resulting
@@ -33,7 +35,7 @@ or the matching changes between conditions — only the input.
 
 The study data are clinical records from two hospitals and **cannot be
 shared**. This repository ships a synthetic dataset instead, with the same
-schema, so every experiment runs end to end.
+schema, so every experiment except the BERT substitution runs end to end.
 
 The synthetic data are **not** a statistical imitation of the real cohort and
 **do not reproduce the published numbers**. Each synthetic patient is instead
@@ -48,8 +50,11 @@ patient to the claim it exercises:
 | `STRUCT`, `STRUCT-LEAD` | structured-only episode; NLP dates one earlier |
 | `CLASS-PROBABLE` | Probable depends structurally on CT |
 | `UB-RECOVERABLE-*` | a report the classifier missed, recovered at perfect recall |
-| `DATESHIFT`, `IMGONLY-FILTERED`, `NO-NLP-EVIDENCE` | the three persistent false negatives |
+| `DATESHIFT`, `IMGONLY-FILTERED` | the two ways the episode-building rules lose an episode even under perfect recall |
+| `NO-NLP-EVIDENCE` | an episode with no report to classify; tests the code path only, as none occurred in the study |
 | `FP-*` | detected episodes with no gold counterpart |
+| `LOWSCORE-*` | a report scored below the deployed threshold, a false positive if the threshold is lowered |
+| `NEG-HISTO-*`, `NEG-IMG-*` | negative reports, seen only when nothing is classified; the imaging-only filter removes the CT and PET ones |
 
 ## Quick start
 
@@ -59,7 +64,9 @@ pip install -r requirements.txt
 python synthetic/generate.py --outdir synthetic/out
 python -m experiments.ablation    --data synthetic/out --outdir results/
 python -m experiments.upper_bound --data synthetic/out --outdir results/
+python -m experiments.no_classification --data synthetic/out --outdir results/
 python -m experiments.attributes  --data synthetic/out --outdir results/
+python -m experiments.threshold_sensitivity --data synthetic/out --outdir results/
 
 python figures/generate_figures.py --results results/
 ```
@@ -85,7 +92,16 @@ Every qualitative finding of the paper is visible: NLP is needed to hold
 sensitivity up, precision moves the other way, removing a modality costs more
 in combination than individually, histopathology has the highest per-test
 yield despite the lowest volume, the ceiling under perfect recall is still
-short of 100%, and `Probable` becomes unassignable without CT.
+short of 100%, and `Probable` is no longer assigned without CT.
+
+Counting every report as positive is worse than either alternative: false
+positives rise sharply, mostly from histopathology, and sensitivity falls
+below the no-NLP condition because earlier reports re-date detected episodes.
+
+The threshold analysis shows the two effects reported in §4.5: raising either
+threshold mainly removes false positives, and lowering the PET threshold to
+its calibrated value adds false positives *and* loses true episodes, because
+the added reports re-date episodes that were already detected.
 
 ## Repository structure
 
@@ -97,20 +113,22 @@ experiments/
   offline.py             runs the pipeline with no database
   ablation.py            remove each modality, then all of them
   upper_bound.py         perfect-recall ceiling, persistent false negatives
+  no_classification.py   every report counted as positive
   attributes.py          classification and diagnosis date
+  threshold_sensitivity.py  other CT and PET classifier thresholds
   bert_substitution.py   transformer comparison (see Limitations)
   benchmark_cost.py      inference cost, production vs BERT
 figures/
-  generate_figures.py    Figures 1 and 2, from a run or from the paper
+  generate_figures.py    Figure 2 (classification) and a chart of Table 1
 synthetic/
   generate.py            builds the synthetic dataset
   out/                   the generated CSVs, committed for convenience
-data/README.md           schema of the five input files
+data/README.md           schema of the input files
 ```
 
 ## Using your own data
 
-The experiments read five CSVs from the directory given as `--data`, described
+The experiments read these CSVs from the directory given as `--data`, described
 in [data/README.md](data/README.md):
 
 | File | Rows are |
@@ -120,6 +138,7 @@ in [data/README.md](data/README.md):
 | `gold_standard.csv` | one adjudicated IFI episode |
 | `ref_order_type.csv` | `order_type_id` → name |
 | `test_order_type.csv` | `test_id` → `order_type_id` |
+| `report_scores.csv` | one CT or PET report's classifier probability (threshold analysis only) |
 
 Point `--data` at a directory holding files in that schema. Nothing in
 `ifi_pipeline/` or `experiments/` requires a database. `evaluate.py` normally
@@ -178,7 +197,8 @@ Under review. Citation details will be added on publication.
              System for Invasive Fungal Infection},
   author  = {Martinez, D. and Khanina, A. and Rozova, V. and Neoh, C. F. and
              Han, W. and Teng, J. and Cavedon, L. and Slavin, M. A. and
-             Thursky, K. A. and Worth, L. J. and Verspoor, K.},
+             Worth, L. J. and Thursky, K. A. and Verspoor, K. and
+             {EINSTEIN Study Group}},
   note    = {Manuscript under review},
   year    = {2026}
 }
@@ -192,7 +212,7 @@ Under review. Citation details will be added on publication.
 - **`experiments/bert_substitution.py` cannot be run from this repository.**
   It needs per-report predictions from the fine-tuned ClinicalBERT and
   Bio_ClinicalBERT models, which are not included. It is provided as the
-  record of what produced §3.5.
+  record of what produced §4.5.
 - **The 2018–2022 evaluation window is hardcoded** in `evaluate.py`'s
   `date_filter`. Data outside it is silently dropped; synthetic dates are
   anchored in 2020.

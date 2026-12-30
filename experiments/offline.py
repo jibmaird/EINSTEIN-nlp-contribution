@@ -80,7 +80,7 @@ def load_test_type_map(data_dir):
 
 
 def wilson_ci(k, n, confidence=0.95):
-    """Wilson score interval for a binomial proportion (Section 2.6)."""
+    """Wilson score interval for a binomial proportion (Section 3.6)."""
     if n == 0:
         return 0.0, 0.0
     z = {0.90: 1.6449, 0.95: 1.9600, 0.99: 2.5758}.get(

@@ -3,8 +3,8 @@
 Ablation study: remove each NLP test type, then all of them, and measure the
 effect on episode detection against the gold standard.
 
-Reproduces Tables 3, 4, 5 and 6 of the paper, and the super-additivity check
-of Section 3.3.
+Reproduces Tables 1, 2, S3 and S4 of the paper, and the super-additivity check
+of Section 4.3.
 
 For each condition the positive tests of the ablated modality are dropped from
 the input, the unmodified episode-detection algorithm is re-run, and the
@@ -16,7 +16,7 @@ algorithm or the matching changes between conditions -- only the input.
     order_type_id 15 = PET scan
 
 Usage:
-    python -m src.experiments.ablation --data synthetic/out --outdir results/
+    python -m experiments.ablation --data synthetic/out --outdir results/
 """
 
 import argparse
@@ -153,7 +153,7 @@ def main():
     by = {r["key"]: r for r in rows}
     ind = sum(-by[k]["d_sens"] for k in ("no_ct", "no_pet", "no_histo"))
     comb = -by["no_nlp"]["d_sens"]
-    print(f"\nSuper-additivity check (Section 3.3)")
+    print(f"\nSuper-additivity check (Section 4.3)")
     print(f"  drop(no NLP)                              = {comb:.2f} pp")
     print(f"  drop(no CT) + drop(no PET) + drop(no Histo) = {ind:.2f} pp")
     print(f"  -> combined drop {'exceeds' if comb > ind else 'does NOT exceed'} "

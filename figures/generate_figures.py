@@ -1,5 +1,6 @@
 """
-Figures 1 and 2 of the paper.
+Figure 2 of the paper (EORTC classification), and a bar chart of the
+sensitivity and precision values in the paper's Table 1.
 
 Two sources of data, and the figure is labelled with whichever was used:
 
