@@ -1,0 +1,6 @@
+# Inference-cost benchmark only (experiments/benchmark_cost.py).
+# The other experiments need just requirements.txt.
+torch>=2.0
+transformers>=4.30
+scikit-learn>=1.0
+joblib>=1.1

@@ -103,6 +103,24 @@ threshold mainly removes false positives, and lowering the PET threshold to
 its calibrated value adds false positives *and* loses true episodes, because
 the added reports re-date episodes that were already detected.
 
+### Inference cost
+
+The benchmark times the production CT classifier design against BERT. It has
+its own dependencies, and downloads the public Bio_ClinicalBERT model (about
+400 MB) the first time it runs:
+
+```bash
+pip install -r requirements-benchmark.txt
+python -m experiments.benchmark_cost --threads 4
+```
+
+It takes no `--data`: without `--texts` it times generated reports of realistic
+length. The paper used four CPU threads. The ratio depends on the hardware and
+the reports, so expect the same order of magnitude (BERT thousands of times
+slower), not the same value. Generated reports contain no sentence breaks, so
+the sentence-level row is only meaningful with real reports. The default 300
+reports take around ten minutes on four threads; add `--n 30` for a quick check.
+
 ## Repository structure
 
 ```

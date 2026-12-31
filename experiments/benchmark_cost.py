@@ -158,12 +158,22 @@ def main():
           f"{len(texts) / best:10.1f} reports/s")
 
     # ---------------- BERT ----------------
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+    from transformers import (AutoConfig, AutoModelForSequenceClassification,
+                              AutoTokenizer)
     import logging
     logging.getLogger("transformers").setLevel(logging.ERROR)
     tok = AutoTokenizer.from_pretrained(args.model)
-    mdl = AutoModelForSequenceClassification.from_pretrained(
-        args.model, num_labels=2)
+    try:
+        mdl = AutoModelForSequenceClassification.from_pretrained(
+            args.model, num_labels=2)
+    except Exception as e:
+        # The public checkpoint is in a legacy pickle format that recent
+        # PyTorch versions refuse to load. Weights do not affect timing, so
+        # build the same architecture untrained rather than bypass that check.
+        print(f"\nCheckpoint weights not loaded ({type(e).__name__}); "
+              "timing the same architecture with untrained weights.")
+        mdl = AutoModelForSequenceClassification.from_config(
+            AutoConfig.from_pretrained(args.model, num_labels=2))
     mdl.eval()
     nparam = sum(p.numel() for p in mdl.parameters())
 

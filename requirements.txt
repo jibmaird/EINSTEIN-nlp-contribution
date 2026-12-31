@@ -6,6 +6,9 @@ scipy>=1.7
 # Figures only (figures/generate_figures.py).
 matplotlib>=3.4
 
+# The inference-cost benchmark needs PyTorch and Transformers as well; they are
+# listed separately in requirements-benchmark.txt.
+
 # Optional. evaluate.py imports pyodbc at module level, but the only code path
 # that uses it is read_test_type_map(), which experiments/offline.py
 # replaces with the exported CSVs. Install it only to run against a live
